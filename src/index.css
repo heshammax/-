@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --paper: #F8F7F2;
+    --ink: #343434;
+    --calm-blue: #7FA9C9;
+    --soft-yellow: #F4D77A;
+    --calm-green: #A8C9A0;
+    --soft-pink: #E8AEB5;
+    --warm-gray: #B9B6AE;
+  }
+
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100dvh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: var(--paper);
+    color: var(--ink);
+    font-family: 'Cairo', 'Readex Pro', system-ui, -apple-system, sans-serif;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.font-display-ar {
+  font-family: 'Readex Pro', 'Cairo', system-ui, sans-serif;
+}
+
+.sketch-border {
+  border: 2px solid #343434;
+  border-radius: 18px 22px 19px 24px / 22px 18px 24px 19px;
+  box-shadow: 0 4px 14px rgba(52, 52, 52, 0.06);
+}
+
+.sketch-btn {
+  border: 2px solid #343434;
+  border-radius: 16px 20px 15px 19px / 19px 15px 20px 16px;
+  box-shadow: 2px 3px 0 rgba(52, 52, 52, 0.14);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 140ms cubic-bezier(0.16, 1, 0.3, 1), background-color 180ms ease;
+}
+
+.sketch-btn:active {
+  transform: translateY(2px) scale(0.985);
+  box-shadow: 1px 1px 0 rgba(52, 52, 52, 0.12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sketch-btn {
+    transition: none;
+  }
+}

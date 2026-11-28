@@ -1,0 +1,49 @@
+HIDDEN — CHARACTER ASSET PACK
+================================
+
+Contents
+--------
+01_main_poses/
+  - HIDDEN_front_standing.png
+  - HIDDEN_side_standing.png
+
+02_walk_cycle_frames/
+  - walk_01.png ... walk_08.png
+
+03_expressions/
+  - HIDDEN_happy.png
+  - HIDDEN_sad.png
+  - HIDDEN_surprised.png
+  - HIDDEN_confused.png
+  - HIDDEN_thinking.png
+  - HIDDEN_calm.png
+  - HIDDEN_waving.png
+
+04_sprite_sheets/
+  - HIDDEN_walk_cycle_8_frames.png
+  - HIDDEN_full_reference_sheet_transparent.png
+
+Technical notes
+---------------
+- PNG with alpha transparency.
+- Walk cycle is exported as 8 separate frames and as one horizontal strip.
+- The walk strip uses equally sized frame cells.
+- All files are extracted from the approved concept/reference artwork.
+- This is a first-pass 2D art pack. For production animation, check frame timing,
+  pivot placement, and ground baseline in your game engine. Some source poses may
+  need artist cleanup/redrawing for perfectly consistent anatomy and animation.
+
+Suggested import
+----------------
+Godot:
+- Import individual PNG poses as Sprite2D textures.
+- For the walk strip, use AnimatedSprite2D / SpriteFrames or split the strip
+  into 8 horizontal frames (Hframes = 8, Vframes = 1).
+
+Unity:
+- Import PNGs as Sprites (2D and UI).
+- Set Sprite Mode = Multiple for the walk strip, then Slice into 8 equal cells.
+- Create an Animation clip using the 8 sliced sprites.
+
+Suggested walk speed:
+- Start at 8 FPS (0.125 seconds per frame), then tune by feel.
