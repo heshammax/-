@@ -136,6 +136,7 @@ export function GameViewport({
     time: 0,
     endingTriggered: false,
     parachuteActive: false,
+    cloud4ParachuteUsedThisClimb: false,
     windActive: false,
     revealTimestamps: {} as Partial<Record<SceneId, number>>,
     particles: [] as Particle[],
@@ -205,6 +206,41 @@ export function GameViewport({
     }
   }, [isPaused]);
 
+  const canvasMetricsRef = useRef({
+    width: typeof window !== 'undefined' ? window.innerWidth : 960,
+    height: typeof window !== 'undefined' ? window.innerHeight : 640,
+    isMobileViewport:
+      typeof window !== 'undefined'
+        ? window.innerWidth < 768 || navigator.maxTouchPoints > 0
+        : false,
+  });
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const syncMetrics = () => {
+      const rect = canvas.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        canvasMetricsRef.current = {
+          width: rect.width,
+          height: rect.height,
+          isMobileViewport: rect.width < 768 || navigator.maxTouchPoints > 0,
+        };
+      }
+    };
+
+    syncMetrics();
+    const ro =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncMetrics) : null;
+    ro?.observe(canvas);
+    window.addEventListener('resize', syncMetrics);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', syncMetrics);
+    };
+  }, []);
+
   useEffect(() => {
     return () => {
       if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
@@ -235,7 +271,7 @@ export function GameViewport({
       speed = 95
     ) => {
       const list = simRef.current.particles;
-      const MAX_PARTICLES = 65;
+      const MAX_PARTICLES = canvasMetricsRef.current.isMobileViewport ? 42 : 65;
       for (let i = 0; i < count; i++) {
         if (list.length >= MAX_PARTICLES) {
           list.shift();
@@ -621,7 +657,17 @@ export function GameViewport({
               sim.jumpLandTimer = 0.13;
               sim.squashX = 1.12;
               sim.squashY = 0.88;
-              spawnParticles(sim.heroX, -p.y - 2, 4, [p.accentColor], 'circle', 48);
+              if (p.id !== 'plat_cloud_4') {
+                sim.cloud4ParachuteUsedThisClimb = false;
+              }
+              spawnParticles(
+                sim.heroX,
+                -p.y - 2,
+                4,
+                [p.inClouds ? '#FFFFFF' : p.accentColor],
+                'circle',
+                48
+              );
               landedOnPlatform = true;
 
               // Start high-altitude wind gust sound when reaching cloud 2+ and climbing upward
@@ -644,6 +690,7 @@ export function GameViewport({
           sim.jumpVy = 0;
           sim.jumpLandTimer = 0.13;
           sim.parachuteActive = false;
+          sim.cloud4ParachuteUsedThisClimb = false;
           if (sim.windActive) {
             sim.windActive = false;
             audioManager.stopWindLoop();
@@ -766,16 +813,30 @@ export function GameViewport({
 
         const heroCenterY = sim.jumpY + 75;
 
-        // 1. Collect Courage Star on top Cloud 4 -> opens parachute + open-bag SFX + triadSuccess
-        if (
-          !mem.collectedStarIds.includes('star_courage') &&
-          Math.abs(sim.heroX - COURAGE_STAR_POS.x) < 58 &&
-          (sim.jumpY >= 485 || Math.abs(heroCenterY - COURAGE_STAR_POS.y) < 68)
-        ) {
+        // 1. Reaching top Cloud 4 opens hand-drawn parachute automatically every climb!
+        const reachedTopCloud =
+          !sim.isDrivingCar &&
+          Math.abs(sim.heroX - COURAGE_STAR_POS.x) <= 82 &&
+          (sim.jumpY >= 488 || Math.abs(heroCenterY - COURAGE_STAR_POS.y) < 68);
+
+        if (reachedTopCloud && !sim.parachuteActive && !sim.cloud4ParachuteUsedThisClimb) {
+          sim.cloud4ParachuteUsedThisClimb = true;
           sim.parachuteActive = true;
           sim.jumpY = Math.max(sim.jumpY, 507);
-          sim.jumpVy = 95;
+          sim.jumpVy = Math.max(sim.jumpVy, 95);
           audioManager.playSfx('parachuteOpen');
+          spawnParticles(
+            sim.heroX,
+            -sim.jumpY - 12,
+            10,
+            ['#FFFFFF', '#F4D77A', '#7FA9C9'],
+            'circle',
+            95
+          );
+        }
+
+        // First-time arrival at Cloud 4 also awards the Courage Star
+        if (reachedTopCloud && !mem.collectedStarIds.includes('star_courage')) {
           awardWorldStar(
             'star_courage',
             COURAGE_STAR_POS.x,
@@ -983,28 +1044,35 @@ export function GameViewport({
       const clampedCam = Math.max(240, Math.min(WORLD_CONFIG.width - 240, targetCamX));
       sim.cameraX += (clampedCam - sim.cameraX) * Math.min(1, dt * 5.2);
 
-      const targetCamY = Math.max(0, sim.jumpY - 110);
+      const { width: viewW, height: viewH, isMobileViewport } = canvasMetricsRef.current;
+      const isShortScreen = viewH < 520;
+      const camThreshold = sim.parachuteActive
+        ? isShortScreen
+          ? 24
+          : 72
+        : isShortScreen
+        ? 55
+        : 110;
+      const targetCamY = Math.max(0, sim.jumpY - camThreshold);
       sim.cameraY += (targetCamY - sim.cameraY) * Math.min(1, dt * 4.5);
 
-      // Render Canvas
+      // Render Canvas (uses ResizeObserver-cached dimensions to avoid per-frame layout reads)
       const canvas = canvasRef.current;
-      if (canvas) {
-        const rect = canvas.getBoundingClientRect();
-        sim.viewportWidth = rect.width;
-        const isPortraitOrSmall = rect.height > rect.width || rect.height < 620;
+      if (canvas && viewW > 0 && viewH > 0) {
+        sim.viewportWidth = viewW;
+        const isPortraitOrSmall = viewH > viewW || viewH < 620;
         const desiredGroundRatio = dialogueOpen
           ? isPortraitOrSmall
-            ? 0.42
+            ? 0.41
             : 0.46
           : isPortraitOrSmall
           ? 0.65
           : 0.72;
         sim.groundYRatio += (desiredGroundRatio - sim.groundYRatio) * Math.min(1, dt * 7);
 
-        const isMobileViewport = rect.width < 768 || navigator.maxTouchPoints > 0;
         const dpr = Math.min(window.devicePixelRatio || 1, isMobileViewport ? 1.5 : 2);
-        const pixelW = Math.round(rect.width * dpr);
-        const pixelH = Math.round(rect.height * dpr);
+        const pixelW = Math.round(viewW * dpr);
+        const pixelH = Math.round(viewH * dpr);
         if (canvas.width !== pixelW || canvas.height !== pixelH) {
           canvas.width = pixelW;
           canvas.height = pixelH;
@@ -1046,7 +1114,7 @@ export function GameViewport({
             : sim.poseOverride ?? 'side_standing';
 
           ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          rendererRef.current.render(ctx, rect.width, rect.height, assets, {
+          rendererRef.current.render(ctx, viewW, viewH, assets, {
             hero: {
               x: sim.heroX,
               jumpY: sim.jumpY,
@@ -1074,6 +1142,7 @@ export function GameViewport({
             cameraX: sim.cameraX,
             cameraY: sim.cameraY,
             groundYRatio: sim.groundYRatio,
+            isMobileViewport,
           });
         }
       }
@@ -1277,10 +1346,10 @@ export function GameViewport({
       {showIntroHint && !activeScene && !endingConfirmOpen && (
         <div
           dir="rtl"
-          className="pointer-events-none fixed inset-x-0 top-16 sm:top-20 z-20 flex justify-center px-4"
+          className="pointer-events-none fixed inset-x-0 top-[max(4rem,calc(env(safe-area-inset-top)+3.5rem))] sm:top-20 z-20 flex justify-center px-3 sm:px-4"
         >
-          <div className="pointer-events-auto sketch-border max-w-md bg-[#F8F7F2]/95 px-4 py-2.5 text-center">
-            <p className="text-sm sm:text-base font-bold text-[#343434] leading-snug">
+          <div className="pointer-events-auto sketch-border max-w-md bg-[#F8F7F2]/95 px-3.5 sm:px-4 py-2 sm:py-2.5 text-center">
+            <p className="text-xs sm:text-base font-bold text-[#343434] leading-snug">
               أهلاً يا {playerName}! {INTRO_CONTENT.subtitle}
             </p>
           </div>
@@ -1291,9 +1360,9 @@ export function GameViewport({
       {toastMessage && !activeScene && !endingConfirmOpen && (
         <div
           dir="rtl"
-          className="pointer-events-none fixed inset-x-0 top-16 sm:top-20 z-20 flex justify-center px-4"
+          className="pointer-events-none fixed inset-x-0 top-[max(4rem,calc(env(safe-area-inset-top)+3.5rem))] sm:top-20 z-20 flex justify-center px-3 sm:px-4"
         >
-          <div className="sketch-border max-w-md bg-[#F4D77A]/96 px-4 py-2.5 text-center flex items-center gap-2.5">
+          <div className="sketch-border max-w-md bg-[#F4D77A]/96 px-3.5 sm:px-4 py-2 sm:py-2.5 text-center flex items-center gap-2.5">
             <Star className="w-5 h-5 fill-[#FFFFFF] text-[#343434] shrink-0" />
             <div className="text-right">
               <p className="text-sm sm:text-base font-extrabold text-[#343434] leading-snug">
@@ -1333,17 +1402,17 @@ export function GameViewport({
       {!activeScene && !endingConfirmOpen && nearbyScene && (
         <div
           dir="rtl"
-          className="pointer-events-none fixed inset-x-0 bottom-24 z-20 flex flex-col items-center gap-2 px-4"
+          className="pointer-events-none fixed inset-x-0 bottom-[max(5.25rem,calc(env(safe-area-inset-bottom)+4.75rem))] sm:bottom-24 z-20 flex flex-col items-center gap-1.5 sm:gap-2 px-3 sm:px-4"
         >
           {isNearbyNpcHidden && (
-            <div className="sketch-border bg-[#F8F7F2]/96 px-4 py-1.5 text-xs sm:text-sm font-bold text-[#343434]">
+            <div className="sketch-border bg-[#F8F7F2]/96 px-3.5 sm:px-4 py-1 sm:py-1.5 text-xs sm:text-sm font-bold text-[#343434]">
               {nearbyScene.hiddenHint}
             </div>
           )}
           <button
             type="button"
             onClick={() => openScene(nearbyScene)}
-            className="pointer-events-auto sketch-btn px-5 py-3 min-h-[50px] bg-[#F4D77A] hover:bg-[#f0ce63] text-[#343434] text-sm sm:text-base font-bold flex items-center gap-2 cursor-pointer"
+            className="pointer-events-auto sketch-btn px-4 sm:px-5 py-2.5 sm:py-3 min-h-[46px] sm:min-h-[50px] bg-[#F4D77A] hover:bg-[#f0ce63] text-[#343434] text-sm sm:text-base font-bold flex items-center gap-2 cursor-pointer"
           >
             <MessageCircle className="w-4 h-4 shrink-0" />
             <span>
@@ -1359,12 +1428,12 @@ export function GameViewport({
       {!activeScene && !endingConfirmOpen && !nearbyScene && nearSadChild && (
         <div
           dir="rtl"
-          className="pointer-events-none fixed inset-x-0 bottom-24 z-20 flex justify-center px-4"
+          className="pointer-events-none fixed inset-x-0 bottom-[max(5.25rem,calc(env(safe-area-inset-bottom)+4.75rem))] sm:bottom-24 z-20 flex justify-center px-3 sm:px-4"
         >
           <button
             type="button"
             onClick={handleSadChildInteraction}
-            className={`pointer-events-auto sketch-btn px-5 py-3 min-h-[50px] text-[#343434] text-sm sm:text-base font-bold flex items-center gap-2 cursor-pointer ${
+            className={`pointer-events-auto sketch-btn px-5 py-2.5 sm:py-3 min-h-[46px] sm:min-h-[50px] text-[#343434] text-sm sm:text-base font-bold flex items-center gap-2 cursor-pointer ${
               memory.hasLostCar
                 ? 'bg-[#A8C9A0] hover:bg-[#97be8e]'
                 : 'bg-[#7FA9C9]/90 hover:bg-[#7FA9C9]'
@@ -1382,7 +1451,7 @@ export function GameViewport({
       {!activeScene && !endingConfirmOpen && !nearbyScene && !nearSadChild && nearbyProp && (
         <div
           dir="rtl"
-          className="pointer-events-none fixed inset-x-0 bottom-24 z-20 flex justify-center px-4"
+          className="pointer-events-none fixed inset-x-0 bottom-[max(5.25rem,calc(env(safe-area-inset-bottom)+4.75rem))] sm:bottom-24 z-20 flex justify-center px-3 sm:px-4"
         >
           {nearbyProp.id === 'tree' ? (
             <button
@@ -1428,24 +1497,25 @@ export function GameViewport({
       {!activeScene && !endingConfirmOpen && (
         <div
           dir="ltr"
-          className="pointer-events-none fixed inset-x-0 bottom-4 sm:bottom-6 z-20 flex items-center justify-between px-4 sm:px-8"
+          className="pointer-events-none fixed inset-x-0 bottom-[max(0.75rem,env(safe-area-inset-bottom))] sm:bottom-6 z-20 flex items-center justify-between px-3 sm:px-8"
         >
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3">
             <button
               type="button"
               aria-label="امشي شمال"
               onContextMenu={(e) => e.preventDefault()}
-              onPointerDown={() => {
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture?.(e.pointerId);
                 audioManager.unlock();
                 onDismissIntroHint();
                 simRef.current.heldLeft = true;
                 simRef.current.targetX = null;
                 simRef.current.idleTimer = 0;
               }}
-              onPointerUp={() => {
-                simRef.current.heldLeft = false;
-              }}
-              onPointerLeave={() => {
+              onPointerUp={(e) => {
+                if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                }
                 simRef.current.heldLeft = false;
               }}
               onPointerCancel={() => {
@@ -1460,17 +1530,18 @@ export function GameViewport({
               type="button"
               aria-label="امشي يمين"
               onContextMenu={(e) => e.preventDefault()}
-              onPointerDown={() => {
+              onPointerDown={(e) => {
+                e.currentTarget.setPointerCapture?.(e.pointerId);
                 audioManager.unlock();
                 onDismissIntroHint();
                 simRef.current.heldRight = true;
                 simRef.current.targetX = null;
                 simRef.current.idleTimer = 0;
               }}
-              onPointerUp={() => {
-                simRef.current.heldRight = false;
-              }}
-              onPointerLeave={() => {
+              onPointerUp={(e) => {
+                if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                }
                 simRef.current.heldRight = false;
               }}
               onPointerCancel={() => {
@@ -1488,7 +1559,7 @@ export function GameViewport({
             disabled={isDrivingUi}
             onContextMenu={(e) => e.preventDefault()}
             onPointerDown={triggerJump}
-            className={`pointer-events-auto sketch-btn px-5 h-14 sm:h-16 flex items-center gap-1.5 text-[#343434] font-bold text-base touch-none select-none ${
+            className={`pointer-events-auto sketch-btn px-4 sm:px-5 h-14 sm:h-16 flex items-center gap-1.5 text-[#343434] font-bold text-base touch-none select-none ${
               isDrivingUi
                 ? 'bg-[#B9B6AE]/45 opacity-45 cursor-not-allowed'
                 : 'bg-[#F4D77A]/95 hover:bg-[#f0ce63] cursor-pointer'

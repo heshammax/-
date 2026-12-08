@@ -97,9 +97,9 @@ export function DialogueOverlay({
   return (
     <div
       dir="rtl"
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex justify-center p-3 sm:p-5"
+      className="pointer-events-none fixed inset-x-0 bottom-0 z-20 flex justify-center px-2.5 pt-2 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:p-5"
     >
-      <div className="pointer-events-auto sketch-border w-full max-w-xl bg-[#F8F7F2]/96 px-4 py-3.5 sm:px-6 sm:py-4 flex flex-col gap-2.5 max-h-[54dvh] overflow-y-auto">
+      <div className="pointer-events-auto sketch-border w-full max-w-xl bg-[#F8F7F2]/96 px-3.5 py-3 sm:px-6 sm:py-4 flex flex-col gap-2 sm:gap-2.5 max-h-[min(62dvh,470px)] sm:max-h-[58dvh] overflow-y-auto">
         {/* Scene Title & Audio/Walk controls */}
         <div className="flex items-center justify-between gap-2 border-b border-[#B9B6AE]/45 pb-2">
           <div className="flex items-center gap-2 min-w-0">

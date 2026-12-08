@@ -81,6 +81,7 @@ export interface RenderContextState {
   cameraX: number;
   cameraY: number;
   groundYRatio: number;
+  isMobileViewport?: boolean;
 }
 
 const HERO_TARGET_BODY_HEIGHT = 158;
@@ -112,6 +113,10 @@ function seeded(n: number): number {
 
 export class WorldCanvasRenderer {
   private paperPattern: CanvasPattern | null = null;
+  private cachedSkyGrad: CanvasGradient | null = null;
+  private cachedSkyKey = '';
+  private cachedGroundGrad: CanvasGradient | null = null;
+  private cachedGroundKey = '';
 
   private ensurePaperPattern(ctx: CanvasRenderingContext2D): CanvasPattern | null {
     if (this.paperPattern) return this.paperPattern;
@@ -202,8 +207,9 @@ export class WorldCanvasRenderer {
     groundYRatio: number
   ): { zoom: number; groundScreenY: number; offsetX: number } {
     const isShort = viewH < 520;
-    const baseZoom = Math.min(viewW / 680, viewH / (isShort ? 440 : 610));
-    const zoom = Math.max(0.68, Math.min(1.18, baseZoom));
+    const baseZoom = Math.min(viewW / 640, viewH / (isShort ? 470 : 600));
+    const minZoom = isShort ? 0.58 : 0.68;
+    const zoom = Math.max(minZoom, Math.min(1.18, baseZoom));
     const groundScreenY = viewH * groundYRatio + cameraY * zoom;
     const offsetX = viewW * 0.5 - cameraX * zoom;
     return { zoom, groundScreenY, offsetX };
@@ -249,6 +255,9 @@ export class WorldCanvasRenderer {
     const halfVisW = (viewW * 0.5) / zoom + 280;
     const minVisX = state.cameraX - halfVisW;
     const maxVisX = state.cameraX + halfVisW;
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = state.isMobileViewport ? 'medium' : 'high';
 
     const pattern = this.ensurePaperPattern(ctx);
     if (pattern) {
@@ -340,32 +349,46 @@ export class WorldCanvasRenderer {
     time: number
   ): void {
     const skyHeight = Math.max(viewH, groundScreenY);
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, skyHeight);
-    const blueAlpha = 0.08 + atm.serenity * 0.34 + atm.bloom * 0.12;
-    const warmAlpha = 0.04 + atm.warmth * 0.36;
-    const pinkAlpha = atm.newPaths * 0.22;
+    const qSkyH = Math.round(skyHeight / 8) * 8;
+    const qSer = Math.round(atm.serenity * 40);
+    const qBloom = Math.round(atm.bloom * 40);
+    const qWarm = Math.round(atm.warmth * 40);
+    const qPath = Math.round(atm.newPaths * 40);
+    const skyKey = `${qSkyH}:${qSer}:${qBloom}:${qWarm}:${qPath}`;
 
-    skyGrad.addColorStop(0, rgba('#7FA9C9', blueAlpha));
-    skyGrad.addColorStop(0.52, rgba('#E8AEB5', pinkAlpha));
-    skyGrad.addColorStop(0.82, rgba('#F4D77A', warmAlpha * 0.85));
-    skyGrad.addColorStop(1, 'rgba(248, 247, 242, 0)');
-    ctx.fillStyle = skyGrad;
+    if (!this.cachedSkyGrad || this.cachedSkyKey !== skyKey) {
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, qSkyH);
+      const blueAlpha = 0.08 + atm.serenity * 0.34 + atm.bloom * 0.12;
+      const warmAlpha = 0.04 + atm.warmth * 0.36;
+      const pinkAlpha = atm.newPaths * 0.22;
+
+      skyGrad.addColorStop(0, rgba('#7FA9C9', blueAlpha));
+      skyGrad.addColorStop(0.52, rgba('#E8AEB5', pinkAlpha));
+      skyGrad.addColorStop(0.82, rgba('#F4D77A', warmAlpha * 0.85));
+      skyGrad.addColorStop(1, 'rgba(248, 247, 242, 0)');
+      this.cachedSkyGrad = skyGrad;
+      this.cachedSkyKey = skyKey;
+    }
+
+    ctx.fillStyle = this.cachedSkyGrad;
     ctx.fillRect(0, 0, viewW, Math.min(viewH, skyHeight));
 
-    // Warm sun & gentle rays
+    // Warm sun & gentle rays (layered circles avoid per-frame gradient allocations)
     const sunStrength = clamp01(atm.warmth * 0.85 + atm.bloom * 0.45);
     if (sunStrength > 0.1) {
       const sunX = viewW * 0.18;
       const sunY = viewH * 0.15;
       const sunRadius = 38 + sunStrength * 36;
-      const glow = ctx.createRadialGradient(sunX, sunY, 6, sunX, sunY, sunRadius * 3.1);
-      glow.addColorStop(0, rgba('#F4D77A', Math.min(0.75, sunStrength * 0.7)));
-      glow.addColorStop(0.45, rgba('#F4D77A', sunStrength * 0.28));
-      glow.addColorStop(1, 'rgba(244, 215, 122, 0)');
-      ctx.fillStyle = glow;
+      ctx.save();
+      ctx.fillStyle = rgba('#F4D77A', sunStrength * 0.14);
       ctx.beginPath();
-      ctx.arc(sunX, sunY, sunRadius * 3.1, 0, Math.PI * 2);
+      ctx.arc(sunX, sunY, sunRadius * 2.8, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = rgba('#F4D77A', sunStrength * 0.26);
+      ctx.beginPath();
+      ctx.arc(sunX, sunY, sunRadius * 1.65, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
 
       if (sunStrength > 0.2) {
         const pulse = Math.sin(time * 1.4) * 1.5;
@@ -515,17 +538,22 @@ export class WorldCanvasRenderer {
     const startX = Math.max(-300, Math.floor(minVisX / 60) * 60 - 60);
     const endX = Math.min(WORLD_CONFIG.width + 300, Math.ceil(maxVisX / 60) * 60 + 60);
 
-    // Ground strip gradually shifts from warm gray to warm sunlit sage/sand
-    const groundGrad = ctx.createLinearGradient(0, 0, 0, 260);
-    groundGrad.addColorStop(
-      0,
-      atm.bloom > 0.35
-        ? rgba('#A8C9A0', 0.22 + atm.bloom * 0.28)
-        : rgba('#B9B6AE', 0.16 + atm.warmth * 0.15)
-    );
-    groundGrad.addColorStop(0.35, rgba('#F4D77A', atm.warmth * 0.16));
-    groundGrad.addColorStop(1, 'rgba(248, 247, 242, 0)');
-    ctx.fillStyle = groundGrad;
+    // Ground strip gradually shifts from warm gray to warm sunlit sage/sand (cached gradient)
+    const groundKey = `${Math.round(atm.bloom * 40)}:${Math.round(atm.warmth * 40)}`;
+    if (!this.cachedGroundGrad || this.cachedGroundKey !== groundKey) {
+      const groundGrad = ctx.createLinearGradient(0, 0, 0, 260);
+      groundGrad.addColorStop(
+        0,
+        atm.bloom > 0.35
+          ? rgba('#A8C9A0', 0.22 + atm.bloom * 0.28)
+          : rgba('#B9B6AE', 0.16 + atm.warmth * 0.15)
+      );
+      groundGrad.addColorStop(0.35, rgba('#F4D77A', atm.warmth * 0.16));
+      groundGrad.addColorStop(1, 'rgba(248, 247, 242, 0)');
+      this.cachedGroundGrad = groundGrad;
+      this.cachedGroundKey = groundKey;
+    }
+    ctx.fillStyle = this.cachedGroundGrad;
     ctx.fillRect(startX, 0, endX - startX, 260);
 
     ctx.save();
@@ -569,6 +597,61 @@ export class WorldCanvasRenderer {
     ctx.restore();
   }
 
+  private drawCloudPlatform(
+    ctx: CanvasRenderingContext2D,
+    cx: number,
+    topY: number,
+    width: number,
+    atm: WorldAtmosphere,
+    time: number,
+    index: number
+  ): void {
+    const halfW = width * 0.5;
+    const bob = Math.sin(time * 1.45 + index * 1.35) * 1.6;
+
+    ctx.save();
+    ctx.translate(cx, topY + bob);
+
+    // Subtle soft sky-tinted underside shadow for depth (no colored rectangle!)
+    ctx.fillStyle = rgba('#7FA9C9', 0.16 + atm.serenity * 0.08);
+    ctx.beginPath();
+    ctx.ellipse(0, 28, halfW * 0.86, 13, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Sculpted pure-white hand-drawn fluffy cloud spanning platform width,
+    // with its gentle top crest aligned right at y=0 (player landing height).
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = rgba('#343434', 0.52);
+    ctx.lineWidth = 2.2;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    ctx.beginPath();
+    ctx.moveTo(-halfW + 18, 30);
+    ctx.bezierCurveTo(-halfW - 10, 29, -halfW - 12, 4, -halfW + 14, 4);
+    ctx.quadraticCurveTo(-halfW + 24, -7, -halfW * 0.34, 1);
+    ctx.bezierCurveTo(-halfW * 0.22, -10, halfW * 0.22, -10, halfW * 0.34, 1);
+    ctx.quadraticCurveTo(halfW - 24, -7, halfW - 14, 4);
+    ctx.bezierCurveTo(halfW + 12, 4, halfW + 10, 29, halfW - 18, 30);
+    ctx.quadraticCurveTo(halfW * 0.35, 36, 0, 32);
+    ctx.quadraticCurveTo(-halfW * 0.35, 36, -halfW + 18, 30);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Subtle internal hand-drawn cloud fluff curves
+    ctx.strokeStyle = rgba('#7FA9C9', 0.36);
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(-halfW * 0.38, 12, 13, Math.PI * 1.15, Math.PI * 1.85);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(halfW * 0.36, 13, 12, Math.PI * 1.15, Math.PI * 1.85);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
   private drawPlatforms(
     ctx: CanvasRenderingContext2D,
     minVisX: number,
@@ -582,15 +665,15 @@ export class WorldCanvasRenderer {
       const topY = -p.y;
       const halfW = p.width / 2;
 
-      ctx.save();
       if (p.inClouds) {
-        // Fluffy clouds supporting the high cloud parkour platform
-        this.drawSketchCloud(ctx, p.x - 28, topY + 18, 0.88, atm);
-        this.drawSketchCloud(ctx, p.x + 28, topY + 16, 0.92, atm);
-      } else {
-        this.sketchLine(ctx, p.x - halfW + 18, 0, p.x - halfW + 18, topY + 14, 910 + i * 2, rgba('#B9B6AE', 0.7), 2.4);
-        this.sketchLine(ctx, p.x + halfW - 18, 0, p.x + halfW - 18, topY + 14, 911 + i * 2, rgba('#B9B6AE', 0.7), 2.4);
+        // Upper 4 platforms are pure white hand-drawn clouds with no colored rectangular bar
+        this.drawCloudPlatform(ctx, p.x, topY, p.width, atm, time, i);
+        continue;
       }
+
+      ctx.save();
+      this.sketchLine(ctx, p.x - halfW + 18, 0, p.x - halfW + 18, topY + 14, 910 + i * 2, rgba('#B9B6AE', 0.7), 2.4);
+      this.sketchLine(ctx, p.x + halfW - 18, 0, p.x + halfW - 18, topY + 14, 911 + i * 2, rgba('#B9B6AE', 0.7), 2.4);
 
       ctx.fillStyle = rgba(p.accentColor, 0.5 + atm.bloom * 0.35 + Math.sin(time * 2 + i) * 0.03);
       ctx.strokeStyle = '#343434';
@@ -1936,8 +2019,6 @@ export class WorldCanvasRenderer {
     const drawFacing = isDirectional ? hero.facing : 1;
 
     ctx.save();
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
     ctx.translate(Math.round(hero.x), Math.round(-hero.jumpY + breatheBobY));
     ctx.scale(drawFacing * hero.squashX * breatheX, hero.squashY * breatheY);
     ctx.drawImage(img, -anchorX, -footBottomY, drawW, drawH);

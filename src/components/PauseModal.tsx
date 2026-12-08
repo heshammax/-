@@ -45,9 +45,9 @@ export function PauseModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="pause-modal-title"
-      className="fixed inset-0 z-40 flex items-center justify-center bg-[#343434]/38 px-4 py-4"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-[#343434]/38 px-3 sm:px-4 py-3 sm:py-4"
     >
-      <div className="sketch-border max-w-sm w-full bg-[#F8F7F2] px-6 py-6 flex flex-col gap-5 text-center">
+      <div className="sketch-border max-w-sm w-full max-h-[92dvh] overflow-y-auto bg-[#F8F7F2] px-5 py-5 sm:px-6 sm:py-6 flex flex-col gap-4 sm:gap-5 text-center">
         <div className="flex flex-col gap-1">
           <h2
             id="pause-modal-title"

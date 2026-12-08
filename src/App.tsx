@@ -87,7 +87,7 @@ export default function App() {
     audioManager.stopCarLoop();
     setIsPaused(false);
     setPhase('ENDING');
-    void audioManager.playDialogue(INTRO_CONTENT.endingAudioKey);
+    void audioManager.playEndingSequence(INTRO_CONTENT.endingAudioKey, 3);
   }, []);
 
   const handleRestart = useCallback(() => {

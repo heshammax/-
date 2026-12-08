@@ -6,7 +6,6 @@ import {
   getCertificateBadge,
 } from '../data/storyData';
 import { LoadedGameAssets } from '../engine/assetLoader';
-import { audioManager } from '../engine/audioManager';
 import {
   downloadCertificatePng,
   renderCertificateToCanvas,
@@ -68,12 +67,8 @@ export function EndingScreen({
       void document.fonts.ready.then(draw);
     }
 
-    // Play 6-second crowd cheer / applause alongside the fireworks & confetti reveal
-    void audioManager.playApplauseClip(6);
-
     return () => {
       active = false;
-      audioManager.stopApplauseClip();
     };
   }, [step, playerName, badge, starsCount, heroImage, templateImage]);
 
@@ -93,11 +88,11 @@ export function EndingScreen({
   return (
     <div
       dir="rtl"
-      className="relative flex flex-col items-center justify-start sm:justify-center w-full h-full px-4 pt-16 pb-6 bg-[#F8F7F2]/92 text-[#343434] overflow-y-auto z-20"
+      className="relative flex flex-col items-center justify-start w-full h-full px-3 sm:px-6 pt-[max(4.5rem,calc(env(safe-area-inset-top)+3.75rem))] pb-[max(1.5rem,env(safe-area-inset-bottom))] bg-[#F8F7F2]/92 text-[#343434] overflow-y-auto z-20"
     >
       {step === 'certificate' && <CelebrationOverlay />}
       {step === 'grand_badge' && badge.grandBadgeTitle ? (
-        <div className="sketch-border max-w-lg w-full bg-[#F8F7F2]/98 px-6 py-7 flex flex-col items-center text-center gap-4">
+        <div className="sketch-border my-auto max-w-lg w-full bg-[#F8F7F2]/98 px-5 py-6 sm:px-6 sm:py-7 flex flex-col items-center text-center gap-4">
           <div className="flex items-end justify-center gap-4">
             <img
               src={wavingHeroSrc}
@@ -172,7 +167,7 @@ export function EndingScreen({
           </button>
         </div>
       ) : (
-        <div className="sketch-border max-w-2xl w-full bg-[#F8F7F2]/98 px-5 py-5 sm:px-7 sm:py-6 flex flex-col items-center text-center gap-4">
+        <div className="sketch-border my-auto max-w-2xl w-full bg-[#F8F7F2]/98 px-4 py-4 sm:px-7 sm:py-6 flex flex-col items-center text-center gap-3.5 sm:gap-4">
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
             <img
               src={wavingHeroSrc}

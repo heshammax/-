@@ -35,7 +35,7 @@ export function TitleScreen({
   return (
     <div
       dir="rtl"
-      className="relative flex flex-col items-center justify-between w-full h-full px-6 py-5 bg-[#F8F7F2] text-[#343434] overflow-y-auto"
+      className="relative flex flex-col items-center justify-between w-full h-full px-4 sm:px-6 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] bg-[#F8F7F2] text-[#343434] overflow-y-auto"
     >
       {/* Soft watercolor paper accents in background */}
       <div
@@ -51,10 +51,10 @@ export function TitleScreen({
 
       <form
         onSubmit={handleSubmit}
-        className="relative z-10 my-auto flex flex-col items-center max-w-xl w-full text-center gap-4 py-2"
+        className="relative z-10 my-auto flex flex-col items-center max-w-xl w-full text-center gap-3.5 sm:gap-4 [@media(max-height:520px)]:gap-2 py-2"
       >
         {/* Official hero character waving */}
-        <div className="relative flex items-end justify-center h-44 sm:h-52">
+        <div className="relative flex items-end justify-center h-36 sm:h-52 [@media(max-height:520px)]:h-24">
           <img
             src="/assets/aistudio/main_character_bf70c886.png"
             alt="بطل حكاية جواك"
@@ -64,8 +64,8 @@ export function TitleScreen({
         </div>
 
         {/* Game Title */}
-        <div className="flex flex-col items-center gap-2.5">
-          <h1 className="font-display-ar text-4xl sm:text-5xl font-extrabold tracking-tight text-[#343434] text-balance">
+        <div className="flex flex-col items-center gap-2 sm:gap-2.5">
+          <h1 className="font-display-ar text-3xl sm:text-5xl font-extrabold tracking-tight text-[#343434] text-balance">
             {INTRO_CONTENT.title}
           </h1>
           <svg

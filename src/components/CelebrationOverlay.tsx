@@ -157,10 +157,24 @@ export function CelebrationOverlay() {
       });
     };
 
-    const rectInit = canvas.getBoundingClientRect();
-    spawnConfettiBatch(rectInit.width || window.innerWidth, isMobile ? 42 : 68);
-    launchRocket(rectInit.width || window.innerWidth, rectInit.height || window.innerHeight, 'left');
-    launchRocket(rectInit.width || window.innerWidth, rectInit.height || window.innerHeight, 'right');
+    let viewW = window.innerWidth;
+    let viewH = window.innerHeight;
+    const syncBounds = () => {
+      const r = canvas.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) {
+        viewW = r.width;
+        viewH = r.height;
+      }
+    };
+    syncBounds();
+    const ro =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncBounds) : null;
+    ro?.observe(canvas);
+    window.addEventListener('resize', syncBounds);
+
+    spawnConfettiBatch(viewW, isMobile ? 42 : 68);
+    launchRocket(viewW, viewH, 'left');
+    launchRocket(viewW, viewH, 'right');
 
     let rafId = 0;
     let lastTime = performance.now();
@@ -173,9 +187,6 @@ export function CelebrationOverlay() {
       lastTime = now;
       elapsed += dt;
 
-      const rect = canvas.getBoundingClientRect();
-      const viewW = rect.width || window.innerWidth;
-      const viewH = rect.height || window.innerHeight;
       const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       const targetW = Math.round(viewW * dpr);
       const targetH = Math.round(viewH * dpr);
@@ -284,7 +295,11 @@ export function CelebrationOverlay() {
     };
 
     rafId = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      window.removeEventListener('resize', syncBounds);
+    };
   }, []);
 
   return (

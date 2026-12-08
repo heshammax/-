@@ -337,28 +337,56 @@ export class AudioManager {
     }
   }
 
-  public async playApplauseClip(durationSeconds = 6): Promise<void> {
+  public async playApplauseClip(
+    durationSeconds = 6,
+    onEnded?: () => void
+  ): Promise<void> {
     this.stopApplauseClip();
     const myGen = ++this.applausePlayGen;
     this.unlock();
-    if (!this.ctx || !this.applauseGainNode) return;
+    if (!this.ctx || !this.applauseGainNode) {
+      if (myGen === this.applausePlayGen) onEnded?.();
+      return;
+    }
+
+    if (this.ctx.state === 'suspended') {
+      try {
+        await this.ctx.resume();
+      } catch {
+        // Ignore resume failure
+      }
+    }
 
     if (!this.applauseBuffer) {
       const decoded = await this.fetchAndDecode(APPLAUSE_ASSET_URL);
-      if (myGen !== this.applausePlayGen || !decoded || !this.ctx || !this.applauseGainNode) {
+      if (myGen !== this.applausePlayGen) {
+        return;
+      }
+      if (!decoded || !this.ctx || !this.applauseGainNode) {
+        onEnded?.();
         return;
       }
       this.applauseBuffer = decoded;
     }
+
+    if (myGen !== this.applausePlayGen) return;
 
     const playDur = Math.max(0.5, Math.min(durationSeconds, this.applauseBuffer.duration));
     const now = this.ctx.currentTime;
     const gainParam = this.applauseGainNode.gain;
     gainParam.cancelScheduledValues(now);
     gainParam.setValueAtTime(0.01, now);
-    gainParam.linearRampToValueAtTime(0.62, now + 0.25);
-    gainParam.setValueAtTime(0.62, now + Math.max(0.3, playDur - 0.75));
+    gainParam.linearRampToValueAtTime(0.62, now + 0.22);
+    gainParam.setValueAtTime(0.62, now + Math.max(0.3, playDur - 0.55));
     gainParam.linearRampToValueAtTime(0.0001, now + playDur);
+
+    let finished = false;
+    const finishOnce = () => {
+      if (finished || myGen !== this.applausePlayGen) return;
+      finished = true;
+      this.stopApplauseClip();
+      onEnded?.();
+    };
 
     const src = this.ctx.createBufferSource();
     src.buffer = this.applauseBuffer;
@@ -367,13 +395,27 @@ export class AudioManager {
       if (this.applauseSource === src) {
         this.applauseSource = null;
       }
+      finishOnce();
     };
     src.start(now, 0, playDur);
     this.applauseSource = src;
 
-    this.applauseStopTimer = window.setTimeout(() => {
-      this.stopApplauseClip();
-    }, playDur * 1000 + 120);
+    this.applauseStopTimer = window.setTimeout(finishOnce, playDur * 1000 + 80);
+  }
+
+  public async playEndingSequence(
+    endingAudioKey: string,
+    applauseSeconds = 3
+  ): Promise<void> {
+    this.unlock();
+    this.stopDialogue();
+    this.setActiveDialogueKey(endingAudioKey);
+
+    await this.playApplauseClip(applauseSeconds, () => {
+      if (!this.isGamePaused && this.currentVoKey === endingAudioKey) {
+        void this.playDialogue(endingAudioKey);
+      }
+    });
   }
 
   public stopApplauseClip(): void {
@@ -384,6 +426,7 @@ export class AudioManager {
     }
     if (this.applauseSource) {
       try {
+        this.applauseSource.onended = null;
         this.applauseSource.stop();
         this.applauseSource.disconnect();
       } catch {
@@ -578,6 +621,7 @@ export class AudioManager {
 
   public async replayDialogue(): Promise<void> {
     if (this.currentVoKey) {
+      this.stopApplauseClip();
       await this.playDialogue(this.currentVoKey);
     }
   }
